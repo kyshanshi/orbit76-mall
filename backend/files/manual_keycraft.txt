@@ -1,0 +1,17 @@
+KeyCraft K75 Pro Mechanical Keyboard · User Manual
+========================================
+
+[Connection Modes]
+  · Use the rear switch to select USB, 2.4G, or BT mode.
+  · In Bluetooth mode, press and hold Fn + 1/2/3 for 3 seconds to pair that channel.
+  · The 2.4G receiver is stored in the magnetic slot underneath the keyboard.
+
+[OS Switching] Press Fn + A for Android, Fn + S for Windows, and Fn + D for macOS.
+
+[Backlight Controls] Fn + ↑/↓ adjusts brightness, Fn + ←/→ cycles effects, and Fn + Space turns backlight off.
+
+[Hot-Swap] Pull switches straight up with the included puller. Compatible with 3-pin and 5-pin MX switches.
+
+[Factory Reset] Press and hold Fn + Esc for 5 seconds. The backlight flashes three times when reset is complete.
+
+[Warranty] 1-year device warranty and 6-month battery warranty.

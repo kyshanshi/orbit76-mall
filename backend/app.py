@@ -1,0 +1,688 @@
+"""
+ORBIT·76 General Store - Electronics E-Commerce Backend
+Stack: Python Flask + PyMySQL + MySQL 8.0
+Run: python app.py   Default URL: http://127.0.0.1:5000
+"""
+import json  # Imports: stdlib, Flask, and project modules
+import os
+import random
+import re
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from functools import wraps
+
+import pymysql
+from flask import Flask, Response, jsonify, request, send_from_directory, session
+from flask.json.provider import DefaultJSONProvider
+
+from config import Config
+from db import execute, get_connection, query_all, query_one
+
+
+class AppJSONProvider(DefaultJSONProvider):  # Custom JSON encoder: keep UTF-8, format decimals as numbers, datetimes as strings
+    ensure_ascii = False
+    sort_keys = False
+
+    @staticmethod
+    def default(o):
+        if isinstance(o, Decimal):
+            return float(o)
+        if isinstance(o, datetime):
+            return o.strftime("%Y-%m-%d %H:%M")
+        return DefaultJSONProvider.default(o)
+
+
+app = Flask(__name__, static_folder=None)  # Init app: JSON provider, secret key, 4MB upload limit
+app.json_provider_class = AppJSONProvider
+app.json = AppJSONProvider(app)
+app.config["SECRET_KEY"] = Config.SECRET_KEY
+app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024
+
+os.makedirs(Config.UPLOAD_DIR, exist_ok=True)  # Ensure upload and manual directories exist
+os.makedirs(Config.FILES_DIR, exist_ok=True)
+
+USER_FIELDS = "id, username, nickname, email, phone, avatar, address, balance, role, created_at"  # Constants: query fields, allowed avatar extensions, validation regexes
+PRODUCT_CARD_FIELDS = (
+    "p.id, p.name, p.subtitle, p.price, p.original_price, p.stock, p.sales, "
+    "p.image, p.rating, p.badge, p.featured, c.name AS category_name, c.slug AS category_slug"
+)
+AVATAR_EXTS = {"png", "jpg", "jpeg", "gif", "webp"}
+PHONE_RE = re.compile(r"^\+?[0-9][0-9 -]{5,17}[0-9]$")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,20}$")
+
+
+def ok(data=None, message="ok"):  # Standard success response
+    return jsonify({"ok": True, "message": message, "data": data})
+
+
+def fail(message, status=400):  # Standard error response with status code
+    return jsonify({"ok": False, "message": message}), status
+
+
+def body():  # Parse JSON request body
+    return request.get_json(silent=True) or {}
+
+
+def to_int(value, default=0):  # Safe int conversion with fallback
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def current_user():  # Look up logged-in user by session uid
+    uid = session.get("uid")
+    if not uid:
+        return None
+    return query_one(f"SELECT {USER_FIELDS} FROM users WHERE id = %s", (uid,))
+
+
+def login_required(func):  # Decorator: require login
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        user = current_user()
+        if not user:
+            return fail("Please log in first", 401)
+        return func(user, *args, **kwargs)
+
+    return wrapper
+
+
+def admin_required(func):  # Decorator: require admin
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        user = current_user()
+        if not user:
+            return fail("Please log in first", 401)
+        if user["role"] != "admin":
+            return fail("Admin console access denied", 403)
+        return func(user, *args, **kwargs)
+
+    return wrapper
+
+
+def parse_specs(product):  # Parse product specs into a dict
+    specs = product.get("specs")
+    if isinstance(specs, str):
+        try:
+            product["specs"] = json.loads(specs)
+        except ValueError:
+            product["specs"] = {}
+    elif specs is None:
+        product["specs"] = {}
+    return product
+
+
+def new_order_no():  # Generate order number
+    return "NM" + datetime.now().strftime("%Y%m%d%H%M%S") + f"{random.randint(0, 99):02d}"
+
+
+def attach_items(orders):  # Attach line items to orders
+    if not orders:
+        return orders
+    ids = [o["id"] for o in orders]
+    placeholders = ",".join(["%s"] * len(ids))
+    rows = query_all(
+        f"SELECT oi.*, p.image FROM order_items oi JOIN products p ON oi.product_id = p.id "
+        f"WHERE oi.order_id IN ({placeholders}) ORDER BY oi.id",
+        ids,
+    )
+    grouped = {}
+    for row in rows:
+        grouped.setdefault(row["order_id"], []).append(row)
+    for order in orders:
+        order["items"] = grouped.get(order["id"], [])
+    return orders
+
+
+# ---------------------------------------------------------------- Home / Products
+
+@app.get("/api/home")
+def api_home():  # Home data: categories, featured, best sellers, announcements
+    categories = query_all("SELECT * FROM categories ORDER BY id")
+    featured = query_all(
+        f"SELECT {PRODUCT_CARD_FIELDS} FROM products p JOIN categories c ON p.category_id = c.id "
+        "WHERE p.featured = 1 ORDER BY p.sales DESC LIMIT 8"
+    )
+    hot = query_all(
+        f"SELECT {PRODUCT_CARD_FIELDS} FROM products p JOIN categories c ON p.category_id = c.id "
+        "ORDER BY p.sales DESC LIMIT 4"
+    )
+    announcements = query_all("SELECT * FROM announcements ORDER BY created_at DESC, id DESC LIMIT 3")
+    return ok({"categories": categories, "featured": featured, "hot": hot, "announcements": announcements})
+
+
+@app.get("/api/categories")
+def api_categories():  # Category list with product counts
+    rows = query_all(
+        "SELECT c.*, COUNT(p.id) AS product_count FROM categories c "
+        "LEFT JOIN products p ON p.category_id = c.id GROUP BY c.id ORDER BY c.id"
+    )
+    return ok(rows)
+
+
+@app.get("/api/products")
+def api_products():  # Product search and listing
+    keyword = request.args.get("q", "").strip()
+    category = request.args.get("category", "").strip()
+    sort = request.args.get("sort", "default")
+    base = f"SELECT {PRODUCT_CARD_FIELDS} FROM products p JOIN categories c ON p.category_id = c.id WHERE 1 = 1"
+    # ORDER BY column comes from a fixed allowlist, never raw user input
+    order_by = {
+        "sales": "p.sales DESC",
+        "price_asc": "p.price ASC",
+        "price_desc": "p.price DESC",
+        "rating": "p.rating DESC, p.sales DESC",
+        "new": "p.created_at DESC, p.id DESC",
+    }.get(sort, "p.featured DESC, p.sales DESC")
+
+    sql = base
+    params = []
+    if keyword:
+        sql += " AND (p.name LIKE %s OR p.subtitle LIKE %s)"
+        params += [f"%{keyword}%", f"%{keyword}%"]
+    if category:
+        sql += " AND c.slug = %s"
+        params.append(category)
+    sql += f" ORDER BY {order_by}"
+    return ok(query_all(sql, params))
+
+
+@app.get("/api/products/<int:pid>")
+def api_product_detail(pid):  # Product details and reviews
+    product = query_one(
+        "SELECT p.*, c.name AS category_name, c.slug AS category_slug FROM products p "
+        "JOIN categories c ON p.category_id = c.id WHERE p.id = %s",
+        (pid,),
+    )
+    if not product:
+        return fail("Product not found or unavailable", 404)
+    parse_specs(product)
+    reviews = query_all(
+        "SELECT r.id, r.nickname, r.rating, r.content, r.created_at, u.avatar FROM reviews r "
+        "JOIN users u ON r.user_id = u.id WHERE r.product_id = %s ORDER BY r.created_at DESC, r.id DESC",
+        (pid,),
+    )
+    return ok({"product": product, "reviews": reviews})
+
+
+@app.post("/api/products/<int:pid>/reviews")
+@login_required
+def api_add_review(user, pid):  # Post a review
+    data = body()
+    content = str(data.get("content", "")).strip()
+    rating = to_int(data.get("rating"), 5)
+    if not query_one("SELECT id FROM products WHERE id = %s", (pid,)):
+        return fail("Product not found", 404)
+    if not 1 <= rating <= 5:
+        return fail("Rating must be between 1 and 5 stars")
+    if not 5 <= len(content) <= 500:
+        return fail("Review must be between 5 and 500 characters")
+    execute(
+        "INSERT INTO reviews (product_id, user_id, username, nickname, rating, content) VALUES (%s, %s, %s, %s, %s, %s)",
+        (pid, user["id"], user["username"], user["nickname"], rating, content),
+    )
+    execute(
+        "UPDATE products SET rating = (SELECT ROUND(AVG(rating), 1) FROM reviews WHERE product_id = %s) WHERE id = %s",
+        (pid, pid),
+    )
+    return ok(message="Review posted. Thank you for sharing")
+
+
+@app.get("/api/products/<int:pid>/manual")
+def api_product_manual(pid):  # Download manual
+    product = query_one("SELECT manual_file FROM products WHERE id = %s", (pid,))
+    if not product or not product["manual_file"]:
+        return fail("No digital manual available for this product", 404)
+    return send_from_directory(Config.FILES_DIR, product["manual_file"], as_attachment=True)
+
+
+@app.get("/api/announcements")
+def api_announcements():  # Announcements list
+    return ok(query_all("SELECT * FROM announcements ORDER BY created_at DESC, id DESC"))
+
+
+# ---------------------------------------------------------------- Account
+
+@app.post("/api/auth/register")
+def api_register():  # Sign up
+    data = body()
+    username = str(data.get("username", "")).strip()
+    password = str(data.get("password", ""))
+    nickname = str(data.get("nickname", "")).strip() or username
+    email = str(data.get("email", "")).strip()
+    phone = str(data.get("phone", "")).strip()
+    if not USERNAME_RE.match(username):
+        return fail("Username must be 3-20 letters, numbers, or underscores")
+    if len(password) < 6:
+        return fail("Password must be at least 6 characters")
+    if not EMAIL_RE.match(email):
+        return fail("Please enter a valid email address")
+    if phone and not PHONE_RE.match(phone):
+        return fail("Please enter a valid phone number")
+    if len(nickname) > 20:
+        return fail("Nickname cannot exceed 20 characters")
+    if query_one("SELECT id FROM users WHERE username = %s", (username,)):
+        return fail("Username is already taken")
+    _, uid = execute(
+        "INSERT INTO users (username, password, nickname, email, phone) VALUES (%s, %s, %s, %s, %s)",
+        (username, password, nickname, email, phone),
+    )
+    session.clear()
+    session["uid"] = uid
+    return ok(current_user(), "Account created. Your welcome credit has been added")
+
+
+@app.post("/api/auth/login")
+def api_login():  # Log in
+    data = body()
+    username = str(data.get("username", "")).strip()
+    password = str(data.get("password", ""))
+    if not username or not password:
+        return fail("Please enter your username and password")
+
+    row = query_one("SELECT id, password FROM users WHERE username = %s", (username,))
+    if not row or row["password"] != password:
+        return fail("Invalid username or password", 401)
+    session.clear()
+    session["uid"] = row["id"]
+    return ok(current_user(), "Logged in successfully")
+
+
+@app.post("/api/auth/logout")
+def api_logout():  # Log out
+    session.clear()
+    return ok(message="Logged out")
+
+
+@app.get("/api/auth/me")
+def api_me():  # Current logged-in user info
+    user = current_user()
+    cart_count = 0
+    if user:
+        row = query_one("SELECT COALESCE(SUM(quantity), 0) AS n FROM cart_items WHERE user_id = %s", (user["id"],))
+        cart_count = int(row["n"])
+    return ok({"user": user, "cart_count": cart_count})
+
+
+@app.put("/api/profile")
+@login_required
+def api_update_profile(user):  # Update profile
+    data = body()
+    nickname = str(data.get("nickname", user["nickname"])).strip()
+    email = str(data.get("email", user["email"])).strip()
+    phone = str(data.get("phone", user["phone"])).strip()
+    address = str(data.get("address", user["address"])).strip()
+    if not 1 <= len(nickname) <= 20:
+        return fail("Nickname must be 1-20 characters")
+    if not EMAIL_RE.match(email):
+        return fail("Please enter a valid email address")
+    if phone and not PHONE_RE.match(phone):
+        return fail("Please enter a valid phone number")
+    if len(address) > 200:
+        return fail("Shipping address cannot exceed 200 characters")
+    execute(
+        "UPDATE users SET nickname = %s, email = %s, phone = %s, address = %s WHERE id = %s",
+        (nickname, email, phone, address, user["id"]),
+    )
+    execute("UPDATE reviews SET nickname = %s WHERE user_id = %s", (nickname, user["id"]))
+    return ok(current_user(), "Profile saved")
+
+
+@app.post("/api/profile/password")
+@login_required
+def api_change_password(user):  # Change password
+    data = body()
+    old_password = str(data.get("old_password", ""))
+    new_password = str(data.get("new_password", ""))
+    row = query_one("SELECT password FROM users WHERE id = %s", (user["id"],))
+    if row["password"] != old_password:
+        return fail("Current password is incorrect")
+    if len(new_password) < 6:
+        return fail("New password must be at least 6 characters")
+    execute("UPDATE users SET password = %s WHERE id = %s", (new_password, user["id"]))
+    return ok(message="Password updated")
+
+
+@app.post("/api/profile/avatar")
+@login_required
+def api_upload_avatar(user):  # Upload avatar
+    file = request.files.get("avatar")
+    if not file or not file.filename:
+        return fail("Please select an avatar image to upload")
+    ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
+    if ext not in AVATAR_EXTS:
+        return fail("Only PNG, JPG, GIF, and WEBP images are supported")
+    filename = f"avatar_{user['id']}_{uuid.uuid4().hex[:10]}.{ext}"
+    file.save(os.path.join(Config.UPLOAD_DIR, filename))
+    avatar = f"/uploads/{filename}"
+    execute("UPDATE users SET avatar = %s WHERE id = %s", (avatar, user["id"]))
+    return ok({"avatar": avatar}, "Avatar updated")
+
+
+# ---------------------------------------------------------------- Cart
+
+@app.get("/api/cart")
+@login_required
+def api_cart(user):  # View cart
+    rows = query_all(
+        "SELECT ci.product_id, ci.quantity, p.name, p.subtitle, p.price, p.original_price, p.stock, p.image "
+        "FROM cart_items ci JOIN products p ON ci.product_id = p.id WHERE ci.user_id = %s ORDER BY ci.created_at DESC",
+        (user["id"],),
+    )
+    return ok(rows)
+
+
+@app.post("/api/cart")
+@login_required
+def api_cart_add(user):  # Add to cart
+    data = body()
+    pid = to_int(data.get("product_id"))
+    quantity = to_int(data.get("quantity"), 1)
+    product = query_one("SELECT id, stock FROM products WHERE id = %s", (pid,))
+    if not product:
+        return fail("Product not found", 404)
+    if not 1 <= quantity <= 99:
+        return fail("Quantity must be between 1 and 99")
+    existing = query_one(
+        "SELECT quantity FROM cart_items WHERE user_id = %s AND product_id = %s", (user["id"], pid)
+    )
+    total = quantity + (existing["quantity"] if existing else 0)
+    if total > product["stock"]:
+        return fail(f"Not enough stock, only {product['stock']} left")
+    execute(
+        "INSERT INTO cart_items (user_id, product_id, quantity) VALUES (%s, %s, %s) "
+        "ON DUPLICATE KEY UPDATE quantity = %s",
+        (user["id"], pid, total, total),
+    )
+    return ok(message="Added to cart")
+
+
+@app.put("/api/cart/<int:pid>")
+@login_required
+def api_cart_update(user, pid):  # Update cart item quantity
+    quantity = to_int(body().get("quantity"), 1)
+    product = query_one("SELECT stock FROM products WHERE id = %s", (pid,))
+    if not product:
+        return fail("Product not found", 404)
+    if not 1 <= quantity <= 99:
+        return fail("Quantity must be between 1 and 99")
+    if quantity > product["stock"]:
+        return fail(f"Not enough stock, only {product['stock']} left")
+    execute(
+        "UPDATE cart_items SET quantity = %s WHERE user_id = %s AND product_id = %s",
+        (quantity, user["id"], pid),
+    )
+    return ok(message="Quantity updated")
+
+
+@app.delete("/api/cart/<int:pid>")
+@login_required
+def api_cart_remove(user, pid):  # Remove item from cart
+    execute("DELETE FROM cart_items WHERE user_id = %s AND product_id = %s", (user["id"], pid))
+    return ok(message="Removed from cart")
+
+
+# ---------------------------------------------------------------- Orders
+
+@app.post("/api/orders")
+@login_required
+def api_create_order(user):  # Create order (transaction + row locks)
+    data = body()
+    name = str(data.get("shipping_name", "")).strip()
+    phone = str(data.get("shipping_phone", "")).strip()
+    address = str(data.get("shipping_address", "")).strip()
+    note = str(data.get("note", "")).strip()[:200]
+    buy_now = data.get("buy_now")
+    if not name or not address:  # (1) Validate shipping info
+        return fail("Please enter both recipient name and shipping address")
+    if not PHONE_RE.match(phone):
+        return fail("Please enter a valid recipient phone number")
+
+    conn = get_connection()  # (2) Dedicated connection for the full transaction
+    try:
+        conn.begin()  # Start transaction: changes stay uncommitted until commit
+        with conn.cursor() as cur:
+            if buy_now:  # (3) Buy now: fetch this single product
+                pid = to_int(buy_now.get("product_id"))
+                qty = to_int(buy_now.get("quantity"), 1)
+                if not 1 <= qty <= 99:
+                    conn.rollback()
+                    return fail("Quantity must be between 1 and 99")
+                cur.execute("SELECT id, name, price, stock FROM products WHERE id = %s FOR UPDATE", (pid,))  # Row lock to prevent overselling
+                product = cur.fetchone()
+                lines = [dict(product, quantity=qty)] if product else []
+            else:  # (3) Cart checkout: fetch all cart items
+                cur.execute(
+                    "SELECT p.id, p.name, p.price, p.stock, ci.quantity FROM cart_items ci "
+                    "JOIN products p ON ci.product_id = p.id WHERE ci.user_id = %s FOR UPDATE",  # Row lock on cart products
+                    (user["id"],),
+                )
+                lines = cur.fetchall()
+            if not lines:  # (4) Validate: no items
+                conn.rollback()
+                return fail("No items to check out")
+            for line in lines:  # (4) Validate: check stock for each item
+                if line["quantity"] > line["stock"]:
+                    conn.rollback()
+                    return fail(f"“{line['name']}” is low on stock, only {line['stock']} left")
+            total = sum(Decimal(line["price"]) * line["quantity"] for line in lines)  # Compute total using Decimal for exact math
+            cur.execute("SELECT balance FROM users WHERE id = %s FOR UPDATE", (user["id"],))  # Row lock on user balance
+            balance = cur.fetchone()["balance"]
+            if balance < total:  # (4) Validate: insufficient balance
+                conn.rollback()
+                return fail(f"Insufficient wallet balance (need ${total:.2f}, available ${balance:.2f}). Please top up first", 402)
+
+            order_no = new_order_no()  # (5) Insert order
+            cur.execute(
+                "INSERT INTO orders (order_no, user_id, total_amount, status, shipping_name, shipping_phone, "
+                "shipping_address, note, receipt_file) VALUES (%s, %s, %s, 'Paid', %s, %s, %s, %s, %s)",
+                (order_no, user["id"], total, name, phone, address, note, f"receipt_{order_no}.txt"),
+            )
+            order_id = cur.lastrowid  # Get new order id
+            for line in lines:  # (5) Per item: insert order item, decrement stock, increment sales
+                cur.execute(
+                    "INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    (order_id, line["id"], line["name"], line["price"], line["quantity"]),
+                )
+                cur.execute(
+                    "UPDATE products SET stock = stock - %s, sales = sales + %s WHERE id = %s",
+                    (line["quantity"], line["quantity"], line["id"]),
+                )
+            cur.execute("UPDATE users SET balance = balance - %s WHERE id = %s", (total, user["id"]))  # (5) Deduct balance
+            if not buy_now:  # (5) Clear cart after cart checkout
+                cur.execute("DELETE FROM cart_items WHERE user_id = %s", (user["id"],))
+        conn.commit()  # (6) All succeeded: commit transaction
+    except Exception:  # (6) Any step failed
+        conn.rollback()  # Roll back all changes in this transaction
+        raise
+    finally:  # Always close connection
+        conn.close()
+    return ok({"order_id": order_id, "order_no": order_no, "total": total}, "Payment successful")
+
+
+@app.get("/api/orders")
+@login_required
+def api_orders(user):  # List my orders
+    status = request.args.get("status", "").strip()
+    sql = "SELECT * FROM orders WHERE user_id = %s"
+    params = [user["id"]]
+    if status:
+        sql += " AND status = %s"
+        params.append(status)
+    sql += " ORDER BY created_at DESC, id DESC"
+    return ok(attach_items(query_all(sql, params)))
+
+
+def load_order_for(user, oid):  # Load order with auth check: owner or admin only
+    order = query_one("SELECT * FROM orders WHERE id = %s", (oid,))
+    if not order or (order["user_id"] != user["id"] and user["role"] != "admin"):
+        return None
+    return order
+
+
+@app.get("/api/orders/<int:oid>")
+@login_required
+def api_order_detail(user, oid):  # Order details
+    order = load_order_for(user, oid)
+    if not order:
+        return fail("Order not found", 404)
+    attach_items([order])
+    return ok(order)
+
+
+@app.post("/api/orders/<int:oid>/confirm")
+@login_required
+def api_order_confirm(user, oid):  # Confirm receipt
+    order = load_order_for(user, oid)
+    if not order or order["user_id"] != user["id"]:
+        return fail("Order not found", 404)
+    if order["status"] != "Shipped":
+        return fail("Cannot confirm receipt for this order status")
+    execute("UPDATE orders SET status = 'Completed' WHERE id = %s", (oid,))
+    return ok(message="Receipt confirmed. Feel free to leave a review")
+
+
+@app.post("/api/orders/<int:oid>/cancel")
+@login_required
+def api_order_cancel(user, oid):  # Cancel order (transaction: refund and restock)
+    order = load_order_for(user, oid)
+    if not order or order["user_id"] != user["id"]:
+        return fail("Order not found", 404)
+    if order["status"] != "Paid":
+        return fail("Order has already shipped and cannot be cancelled. Please request support after delivery")
+    conn = get_connection()
+    try:
+        conn.begin()
+        with conn.cursor() as cur:
+            cur.execute("UPDATE orders SET status = 'Cancelled' WHERE id = %s AND status = 'Paid'", (oid,))
+            if cur.rowcount:
+                cur.execute("SELECT product_id, quantity FROM order_items WHERE order_id = %s", (oid,))
+                for item in cur.fetchall():
+                    cur.execute(
+                        "UPDATE products SET stock = stock + %s, sales = GREATEST(sales - %s, 0) WHERE id = %s",
+                        (item["quantity"], item["quantity"], item["product_id"]),
+                    )
+                cur.execute(
+                    "UPDATE users SET balance = balance + %s WHERE id = %s", (order["total_amount"], user["id"])
+                )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return ok(message="Order cancelled. Refund returned to your wallet")
+
+
+# ---------------------------------------------------------------- Admin console
+
+@app.get("/api/admin/orders")
+@admin_required
+def api_admin_orders(user):  # Admin: all orders
+    rows = query_all(
+        "SELECT o.*, u.username, u.nickname FROM orders o JOIN users u ON o.user_id = u.id "
+        "ORDER BY o.created_at DESC, o.id DESC"
+    )
+    return ok(attach_items(rows))
+
+
+@app.post("/api/admin/orders/<int:oid>/ship")
+@admin_required
+def api_admin_ship(user, oid):  # Admin: ship order
+    affected, _ = execute("UPDATE orders SET status = 'Shipped' WHERE id = %s AND status = 'Paid'", (oid,))
+    if not affected:
+        return fail("Only Paid orders can be shipped")
+    return ok(message="Order marked as shipped")
+
+
+@app.get("/api/admin/products")
+@admin_required
+def api_admin_products(user):  # Admin: product list
+    return ok(
+        query_all(
+            f"SELECT {PRODUCT_CARD_FIELDS} FROM products p JOIN categories c ON p.category_id = c.id ORDER BY p.id"
+        )
+    )
+
+
+@app.put("/api/admin/products/<int:pid>")
+@admin_required
+def api_admin_update_product(user, pid):  # Admin: update price and stock
+    data = body()
+    try:
+        price = Decimal(str(data.get("price")))
+    except Exception:
+        return fail("Invalid price format")
+    stock = to_int(data.get("stock"), -1)
+    badge = str(data.get("badge", "")).strip()[:16]
+    featured = 1 if data.get("featured") else 0
+    if price <= 0 or stock < 0:
+        return fail("Price must be greater than 0 and stock cannot be negative")
+    affected, _ = execute(
+        "UPDATE products SET price = %s, stock = %s, badge = %s, featured = %s WHERE id = %s",
+        (price, stock, badge, featured, pid),
+    )
+    return ok(message="Product updated")
+
+
+@app.post("/api/admin/announcements")
+@admin_required
+def api_admin_announce(user):  # Admin: publish announcement
+    data = body()
+    title = str(data.get("title", "")).strip()
+    content = str(data.get("content", "")).strip()
+    if not 2 <= len(title) <= 60 or not content:
+        return fail("Please enter an announcement title (2-60 characters) and content")
+    execute("INSERT INTO announcements (title, content) VALUES (%s, %s)", (title, content))
+    return ok(message="Announcement published")
+
+
+# ---------------------------------------------------------------- Pages and static assets
+
+@app.get("/")
+def page_index():  # Serve home page index.html
+    return send_from_directory(Config.FRONTEND_DIR, "index.html")
+
+
+@app.get("/uploads/<path:filename>")
+def uploaded_file(filename):  # Serve uploaded avatar files
+    return send_from_directory(Config.UPLOAD_DIR, filename)
+
+
+@app.get("/<path:path>")
+def frontend_file(path):  # Serve frontend pages and static files, or 404 page if missing
+    if path.startswith("api/"):
+        return fail("Endpoint not found", 404)
+    full = os.path.join(Config.FRONTEND_DIR, path)
+    if os.path.isfile(full):
+        return send_from_directory(Config.FRONTEND_DIR, path)
+    if os.path.isfile(full + ".html"):
+        return send_from_directory(Config.FRONTEND_DIR, path + ".html")
+    return send_from_directory(Config.FRONTEND_DIR, "404.html"), 404
+
+
+@app.after_request
+def no_cache_static(resp):  # Disable caching for HTML, JS, and CSS responses
+    ctype = resp.headers.get("Content-Type", "")
+    if "text/html" in ctype or "javascript" in ctype or "text/css" in ctype:
+        resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return resp
+
+
+@app.errorhandler(pymysql.err.OperationalError)
+def handle_db_error(err):  # Error handler for database connection failures
+    app.logger.error("Database connection error: %s", err)
+    return fail("Database connection failed. Please ensure MySQL is running and initialized", 503)
+
+
+@app.errorhandler(413)
+def handle_too_large(err):  # Error handler for oversized uploads (413)
+    return fail("Uploaded file cannot exceed 4MB", 413)
+
+
+if __name__ == "__main__":
+    app.run(host=Config.FLASK_HOST, port=Config.FLASK_PORT, debug=Config.FLASK_DEBUG)

@@ -1,0 +1,17 @@
+AeroWatch S3 Titanium Smartwatch · User Manual
+========================================
+
+[First Wear] Wear the watch one finger width above the wrist bone, snug enough to slip one finger under the strap.
+
+[Phone Pairing] Download the “Orbit Health” app and scan the QR code on the watch face to pair and update firmware.
+
+[Basic Controls]
+  · Top button: Return to watch face / press and hold to power on or off.
+  · Bottom button: Quick launch workout modes.
+  · Swipe down on watch face: Notifications. Swipe up: Quick settings.
+
+[Health Tracking] Supports 24/7 heart rate, blood oxygen (SpO2), sleep stages, and stress tracking. Data is for reference only and not for medical diagnosis.
+
+[Water Resistance] 5ATM rated for pool swimming. Not suitable for diving, hot showers, or saunas.
+
+[Warranty] 1-year device warranty. Straps are consumable parts and are not covered.

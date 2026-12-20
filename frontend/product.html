@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Product details - ORBIT·76 General Store</title>
+  <link rel="icon" href="/assets/images/favicon.svg">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/theme-retro.css">
+</head>
+<body>
+  <div id="site-header"></div>
+  <main class="container">
+    <div class="breadcrumb" id="crumb"><a href="/">Home</a><span>/</span><a href="/products.html">All products</a></div>
+    <div id="detail"><div class="skeleton" style="height:560px;border-radius:24px"></div></div>
+    <div class="panel-card hidden" id="panel">
+      <div class="tabs" id="tabs">
+        <button class="active" data-tab="desc">Overview</button>
+        <button data-tab="specs">Specs</button>
+        <button data-tab="reviews">Reviews <span id="review-count"></span></button>
+      </div>
+      <div data-pane="desc"><p class="desc-text" id="desc"></p></div>
+      <div data-pane="specs" class="hidden"><table class="spec-table" id="specs"></table></div>
+      <div data-pane="reviews" class="hidden">
+        <div class="review-summary" id="review-summary"></div>
+        <form class="review-form" id="review-form">
+          <textarea id="review-content" maxlength="500" placeholder="Share your experience to help other shoppers (5-500 characters)"></textarea>
+          <div class="bar">
+            <div class="star-picker" id="star-picker"></div>
+            <button class="btn btn-primary btn-sm" type="submit">Post review</button>
+          </div>
+        </form>
+        <div id="review-list"></div>
+      </div>
+    </div>
+  </main>
+  <div id="site-footer"></div>
+  <script src="/js/common.js"></script>
+  <script src="/js/pages/product.js"></script>
+</body>
+</html>

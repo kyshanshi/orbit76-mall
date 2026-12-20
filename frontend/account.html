@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My account - ORBIT·76 General Store</title>
+  <link rel="icon" href="/assets/images/favicon.svg">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/theme-retro.css">
+</head>
+<body>
+  <div id="site-header"></div>
+  <main class="container">
+    <div class="breadcrumb"><a href="/">Home</a><span>/</span><b>My account</b></div>
+    <div class="account-layout">
+      <aside class="account-side">
+        <div class="account-profile" id="side-profile"></div>
+        <nav class="account-nav" id="account-nav">
+          <a href="#profile" data-pane="profile">👤 Profile</a>
+          <a href="#orders" data-pane="orders">📦 My orders</a>
+          <a href="#wallet" data-pane="wallet">💳 Orbit Wallet</a>
+          <a href="#security" data-pane="security">🔒 Security</a>
+        </nav>
+      </aside>
+      <section id="account-main">
+        <div class="skeleton" style="height:360px"></div>
+      </section>
+    </div>
+  </main>
+  <div id="site-footer"></div>
+  <script src="/js/common.js"></script>
+  <script src="/js/pages/account.js"></script>
+</body>
+</html>

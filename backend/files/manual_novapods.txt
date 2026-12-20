@@ -1,0 +1,19 @@
+NovaPods Studio ANC Headphones · User Manual
+========================================
+
+[In the Box] Headphones ×1, hard-shell travel case ×1, USB-C charging cable ×1, 3.5mm audio cable ×1, airplane adapter ×1
+
+[Power & Pairing]
+  · Press and hold the power button for 2 seconds to turn on. A flashing white LED indicates pairing mode.
+  · Select “NovaPods Studio” in your phone Bluetooth list to connect.
+  · Hold the power and ANC buttons together for 5 seconds to clear pairing history.
+
+[Noise Cancellation]
+  · Press the ANC button to cycle through “Adaptive ANC / Transparency / Off”.
+  · Enable Spatial Audio and custom EQ in the Orbit Audio app.
+
+[Charging & Battery]
+  · A 10-minute charge gives 5 hours of playback. Full charge takes about 1.5 hours.
+  · Up to 60 hours with ANC off, or about 40 hours with ANC on.
+
+[Warranty] 1-year device warranty. Ear cushions are consumable parts with a 3-month warranty.

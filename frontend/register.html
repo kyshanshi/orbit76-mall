@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign up - ORBIT·76 General Store</title>
+  <link rel="icon" href="/assets/images/favicon.svg">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/theme-retro.css">
+</head>
+<body>
+  <div id="site-header"></div>
+  <main class="auth-page">
+    <div class="auth-card">
+      <div class="auth-visual">
+        <div>
+          <span class="slide-tag">Welcome Offer · Join Now</span>
+          <h2>Upgrade your<br>everyday tech</h2>
+          <p>Join Orbit General Store for free and receive $5000 in Orbit Wallet welcome credit, fast checkout, and full after-sales support.</p>
+        </div>
+        <img src="/assets/images/prod-watch.svg" alt="AeroWatch S3">
+        <div class="auth-perks">
+          <span>🎁 Welcome credit</span>
+          <span>📦 Order tracking</span>
+          <span>📄 Product manuals</span>
+        </div>
+      </div>
+      <div class="auth-form">
+        <h1>Create an account</h1>
+        <p class="sub">Enter your details to sign up in seconds</p>
+        <form id="register-form">
+          <div class="form-grid">
+            <div class="field">
+              <label for="username">Username<em>*</em></label>
+              <input id="username" name="username" placeholder="3-20 letters, numbers, or _" maxlength="20" required>
+            </div>
+            <div class="field">
+              <label for="nickname">Nickname</label>
+              <input id="nickname" name="nickname" placeholder="Display name (optional)" maxlength="20">
+            </div>
+            <div class="field full">
+              <label for="email">Email<em>*</em></label>
+              <input id="email" name="email" type="email" placeholder="For order and support updates" required>
+            </div>
+            <div class="field full">
+              <label for="phone">Phone number</label>
+              <input id="phone" name="phone" placeholder="Phone (optional)" maxlength="20">
+            </div>
+            <div class="field">
+              <label for="password">Password<em>*</em></label>
+              <input id="password" name="password" type="password" placeholder="At least 6 characters" minlength="6" required>
+            </div>
+            <div class="field">
+              <label for="confirm_password">Confirm password<em>*</em></label>
+              <input id="confirm_password" name="confirm_password" type="password" placeholder="Re-enter password" minlength="6" required>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-lg btn-block" type="submit" id="submit-btn">Sign up & claim credit</button>
+        </form>
+        <p class="switch">Already have an account? <a href="/login.html">Log in</a></p>
+      </div>
+    </div>
+  </main>
+  <div id="site-footer"></div>
+  <script src="/js/common.js"></script>
+  <script src="/js/pages/register.js"></script>
+</body>
+</html>
