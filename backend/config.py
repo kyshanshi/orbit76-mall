@@ -21,6 +21,12 @@ class Config:
     # Generate a random key on startup when unset: avoids hardcoded secrets, though restarts log users out
     SECRET_KEY = os.getenv("SECRET_KEY") or secrets.token_hex(32)
 
+    # Session cookie: hidden from scripts, and not sent along with cross-site POST, PUT or DELETE requests
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+    # Browsers only send a Secure cookie over HTTPS: keep this off for plain HTTP, turn it on behind HTTPS
+    SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "false").lower() == "true"
+
     FRONTEND_DIR = os.path.join(PROJECT_ROOT, "frontend")
     UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
     FILES_DIR = os.path.join(BASE_DIR, "files")

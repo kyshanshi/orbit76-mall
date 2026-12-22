@@ -44,7 +44,7 @@ const App = (() => {
   const money = n => Number(n || 0).toFixed(2);
   const priceHTML = n => `<span class="price"><small>$</small>${money(n)}</span>`;
   const qs = key => new URLSearchParams(location.search).get(key);
-  const imgFallback = "this.onerror=null;this.src='/assets/images/placeholder.svg'";
+  const imgFallback = '/assets/images/placeholder.svg';
 
   function stars(rating) {
     const full = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)));
@@ -93,7 +93,7 @@ const App = (() => {
     return `<a class="product-card" href="/product.html?id=${p.id}">
       <div class="product-thumb">
         ${p.badge ? `<span class="product-badge ${hot ? 'hot' : ''}">${esc(p.badge)}</span>` : ''}
-        <img src="${esc(p.image)}" alt="${esc(p.name)}" loading="lazy" onerror="${imgFallback}">
+        <img src="${esc(p.image)}" alt="${esc(p.name)}" loading="lazy" data-fallback="${imgFallback}">
       </div>
       <div class="product-info">
         <div class="product-cat">${esc(p.category_name || '')}</div>
@@ -122,7 +122,7 @@ const App = (() => {
     const user = state.user;
     const userArea = user
       ? `<div class="user-menu">
-          <a class="user-chip" href="/account.html"><img src="${esc(user.avatar)}" alt="" onerror="this.src='/assets/images/avatar-default.svg'"><span>${esc(user.nickname)}</span></a>
+          <a class="user-chip" href="/account.html"><img src="${esc(user.avatar)}" alt="" data-fallback="/assets/images/avatar-default.svg"><span>${esc(user.nickname)}</span></a>
           <div class="dropdown">
             <div class="dropdown-head"><b>${esc(user.nickname)}</b><span class="muted">Wallet balance $${money(user.balance)}</span></div>
             <a href="/account.html">👤 My account</a>
@@ -224,6 +224,15 @@ const App = (() => {
       addToCart(Number(btn.dataset.addCart), 1);
     }
   });
+
+  // Swap a broken image for the one named in data-fallback. Load errors do not bubble, hence the capture phase
+  document.addEventListener('error', e => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement) || !img.dataset.fallback) return;
+    const fallback = img.dataset.fallback;
+    delete img.dataset.fallback; // Try once only, in case the fallback is missing too
+    img.src = fallback;
+  }, true);
 
   async function init({ active = '', auth = false, admin = false } = {}) {
     await refreshMe();

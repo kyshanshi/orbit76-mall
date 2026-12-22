@@ -4,6 +4,7 @@ Stack: Python Flask + PyMySQL + MySQL 8.0
 Run: python app.py   Default URL: http://127.0.0.1:5000
 """
 import json  # Imports: stdlib, Flask, and project modules
+import mimetypes
 import os
 import random
 import re
@@ -33,10 +34,18 @@ class AppJSONProvider(DefaultJSONProvider):  # Custom JSON encoder: keep UTF-8, 
         return DefaultJSONProvider.default(o)
 
 
-app = Flask(__name__, static_folder=None)  # Init app: JSON provider, secret key, 4MB upload limit
+# On Windows these types come from the registry, which other programs can change. With nosniff a wrong type
+# would make browsers refuse the site's scripts and styles, so set them explicitly
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+
+app = Flask(__name__, static_folder=None)  # Init app: JSON provider, secret key, session cookie, 4MB upload limit
 app.json_provider_class = AppJSONProvider
 app.json = AppJSONProvider(app)
 app.config["SECRET_KEY"] = Config.SECRET_KEY
+app.config["SESSION_COOKIE_HTTPONLY"] = Config.SESSION_COOKIE_HTTPONLY
+app.config["SESSION_COOKIE_SAMESITE"] = Config.SESSION_COOKIE_SAMESITE
+app.config["SESSION_COOKIE_SECURE"] = Config.SESSION_COOKIE_SECURE
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024
 
 os.makedirs(Config.UPLOAD_DIR, exist_ok=True)  # Ensure upload and manual directories exist
@@ -51,6 +60,20 @@ AVATAR_EXTS = {"png", "jpg", "jpeg", "gif", "webp"}
 PHONE_RE = re.compile(r"^\+?[0-9][0-9 -]{5,17}[0-9]$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,20}$")
+SECURITY_HEADERS = {  # Added to every response
+    "Content-Security-Policy": "; ".join([
+        "default-src 'self'",
+        "script-src 'self'",  # No inline scripts: injected markup cannot run code
+        "style-src 'self' 'unsafe-inline'",  # The pages still use inline style attributes
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ]),
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+}
 
 
 def ok(data=None, message="ok"):  # Standard success response
@@ -670,6 +693,13 @@ def no_cache_static(resp):  # Disable caching for HTML, JS, and CSS responses
     ctype = resp.headers.get("Content-Type", "")
     if "text/html" in ctype or "javascript" in ctype or "text/css" in ctype:
         resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return resp
+
+
+@app.after_request
+def set_security_headers(resp):  # Add the security headers to every response, error pages included
+    for name, value in SECURITY_HEADERS.items():
+        resp.headers.setdefault(name, value)
     return resp
 
 

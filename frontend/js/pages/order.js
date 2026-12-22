@@ -62,7 +62,7 @@
         ${(order.items || []).map(item => `
           <div class="checkout-item">
             <a class="thumb" href="/product.html?id=${item.product_id}">
-              <img src="${esc(item.image)}" alt="" onerror="${imgFallback}">
+              <img src="${esc(item.image)}" alt="" data-fallback="${imgFallback}">
             </a>
             <div class="name">
               <a href="/product.html?id=${item.product_id}">${esc(item.product_name)}</a>

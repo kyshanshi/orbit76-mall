@@ -19,7 +19,7 @@
   const stockTag = p.stock <= 0 ? '<span class="tag red">Out of stock</span>' : p.stock < 30 ? `<span class="tag orange">Only ${p.stock} left</span>` : '<span class="tag green">In stock · Ships in 24h</span>';
   detail.innerHTML = `<div class="detail-card">
     <div>
-      <div class="gallery-main"><img id="main-img" src="${esc(p.image)}" alt="${esc(p.name)}" onerror="${imgFallback}"></div>
+      <div class="gallery-main"><img id="main-img" src="${esc(p.image)}" alt="${esc(p.name)}" data-fallback="${imgFallback}"></div>
       <div class="gallery-thumbs">${[0, 1, 2, 3].map(i => `<div class="${i === 0 ? 'active' : ''}"><img src="${esc(p.image)}" alt="" style="transform:rotate(${[0, -12, 12, 0][i]}deg) scale(${[1, .9, .9, .75][i]})"></div>`).join('')}</div>
     </div>
     <div class="detail-info">
@@ -81,7 +81,7 @@
     document.getElementById('review-summary').innerHTML = `<div class="review-score">${avg.toFixed(1)}</div>
       <div>${stars(avg)}<div class="muted">${list.length} reviews · ${good}% positive</div></div>`;
     document.getElementById('review-list').innerHTML = list.length ? list.map(r => `<div class="review-item">
-        <img src="${esc(r.avatar)}" alt="" onerror="this.src='/assets/images/avatar-default.svg'">
+        <img src="${esc(r.avatar)}" alt="" data-fallback="/assets/images/avatar-default.svg">
         <div style="flex:1"><div class="who"><b>${esc(r.nickname)}</b><time>${esc(r.created_at)}</time></div>
         ${stars(r.rating)}<p>${App.esc(r.content)}</p></div></div>`).join('')
       : '<div class="empty"><div class="ico">💬</div><p>No reviews yet. Be the first to share your thoughts</p></div>';

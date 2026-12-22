@@ -23,7 +23,7 @@
       <a href="/account.html#orders"><i>📦</i>Orders</a><a href="/cart.html"><i>🛒</i>Cart</a>
       <a href="/account.html#wallet"><i>💳</i>Wallet</a><a href="/help.html#service"><i>🎧</i>Support</a></div>`;
   if (user) {
-    welcome.innerHTML = `<img class="avatar-lg" src="${esc(user.avatar)}" alt="" onerror="this.src='/assets/images/avatar-default.svg'">
+    welcome.innerHTML = `<img class="avatar-lg" src="${esc(user.avatar)}" alt="" data-fallback="/assets/images/avatar-default.svg">
       <h3>Hi, ${esc(user.nickname)}</h3><p class="muted">Wallet balance $${money(user.balance)}</p>
       <div class="actions"><a class="btn btn-ghost btn-sm" href="/account.html">My account</a><a class="btn btn-primary btn-sm" href="/cart.html">Checkout</a></div>${quick}`;
     document.getElementById('promo-btn').textContent = 'Explore new gear';

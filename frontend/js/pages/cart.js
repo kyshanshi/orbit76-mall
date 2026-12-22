@@ -26,7 +26,7 @@
       <div class="card">
         <div class="card-title">Items <span class="muted" style="font-size:13px;font-weight:400">${count} items</span></div>
         ${items.map(i => `<div class="cart-item" data-id="${i.product_id}">
-          <a class="thumb" href="/product.html?id=${i.product_id}"><img src="${esc(i.image)}" alt="" onerror="${imgFallback}"></a>
+          <a class="thumb" href="/product.html?id=${i.product_id}"><img src="${esc(i.image)}" alt="" data-fallback="${imgFallback}"></a>
           <div><h4><a href="/product.html?id=${i.product_id}">${esc(i.name)}</a></h4><div class="sub">${esc(i.subtitle)}</div>
             <div style="margin-top:6px">${priceHTML(i.price)} <span class="strike">$${money(i.original_price)}</span></div></div>
           <div class="stepper"><button data-op="-1">−</button><input value="${i.quantity}" data-op="set" inputmode="numeric"><button data-op="1">+</button></div>

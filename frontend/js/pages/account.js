@@ -7,7 +7,7 @@
 
   function renderSide() {
     sideProfile.innerHTML = `
-      <img src="${esc(user.avatar)}" alt="" onerror="this.src='/assets/images/avatar-default.svg'">
+      <img src="${esc(user.avatar)}" alt="" data-fallback="/assets/images/avatar-default.svg">
       <h3>${esc(user.nickname)}</h3>
       <p class="muted" style="font-size:12px">@${esc(user.username)}</p>
       <div style="margin-top:10px">
@@ -20,7 +20,7 @@
       <div class="card">
         <div class="card-title">Profile</div>
         <div class="avatar-uploader">
-          <img id="avatar-preview" src="${esc(user.avatar)}" alt="" onerror="this.src='/assets/images/avatar-default.svg'">
+          <img id="avatar-preview" src="${esc(user.avatar)}" alt="" data-fallback="/assets/images/avatar-default.svg">
           <div>
             <div style="font-weight:600;margin-bottom:4px">Avatar</div>
             <p class="muted" style="font-size:12px;margin-bottom:10px">Supports PNG, JPG, GIF, or WEBP up to 4MB</p>
@@ -127,7 +127,7 @@
               ${(o.items || []).map(item => `
                 <div class="order-good">
                   <a class="thumb" href="/product.html?id=${item.product_id}">
-                    <img src="${esc(item.image)}" alt="" onerror="${imgFallback}">
+                    <img src="${esc(item.image)}" alt="" data-fallback="${imgFallback}">
                   </a>
                   <div>
                     <a href="/product.html?id=${item.product_id}" style="font-weight:500">${esc(item.product_name)}</a>

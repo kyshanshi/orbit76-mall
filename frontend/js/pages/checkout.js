@@ -37,7 +37,7 @@
       </div>
       <div class="card">
         <div class="card-title">📦 Order items</div>
-        ${lines.map(l => `<div class="checkout-item"><div class="thumb"><img src="${esc(l.image)}" alt="" onerror="${imgFallback}"></div>
+        ${lines.map(l => `<div class="checkout-item"><div class="thumb"><img src="${esc(l.image)}" alt="" data-fallback="${imgFallback}"></div>
           <div class="name">${esc(l.name)}</div><span class="muted">× ${l.quantity}</span><b style="width:110px;text-align:right">$${money(Number(l.price) * l.quantity)}</b></div>`).join('')}
       </div>
       <div class="card">

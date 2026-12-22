@@ -41,7 +41,7 @@
       <thead><tr><th>Product</th><th>Category</th><th>Price ($)</th><th>Stock</th><th>Sold</th><th>Badge</th><th>Featured</th><th>Action</th></tr></thead>
       <tbody>${products.map(p => `<tr data-pid="${p.id}">
         <td style="display:flex;align-items:center;gap:10px">
-          <img src="${esc(p.image)}" alt="" onerror="${imgFallback}">
+          <img src="${esc(p.image)}" alt="" data-fallback="${imgFallback}">
           <a href="/product.html?id=${p.id}" style="font-weight:500">${esc(p.name)}</a>
         </td>
         <td class="muted">${esc(p.category_name)}</td>
