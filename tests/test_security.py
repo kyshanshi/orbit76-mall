@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from app import app
+from app import app, new_order_no
 from config import Config
 from db import execute, query_all, query_one
 
@@ -256,6 +256,11 @@ def test_money_and_stock_cannot_be_spent_twice(database):
     assert at_once(6, lambda: next(clients).post("/api/orders", json=order)) == [200, 200, 402, 402, 402, 402]
     assert query_one("SELECT balance FROM users WHERE username = 'alex'")["balance"] == 50
     assert query_one("SELECT stock FROM products WHERE id = 1")["stock"] == 1
+
+
+def test_orders_in_the_same_second_get_different_numbers():
+    numbers = {new_order_no() for _ in range(50)}
+    assert len(numbers) == 50 and all(re.fullmatch(r"NM\d{22}", number) for number in numbers)
 
 
 def test_an_order_is_refunded_once(alex):

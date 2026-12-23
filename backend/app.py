@@ -7,8 +7,8 @@ import contextlib  # Imports: stdlib, Flask, and project modules
 import json
 import mimetypes
 import os
-import random
 import re
+import secrets
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -191,8 +191,8 @@ def parse_specs(product):  # Parse product specs into a dict
     return product
 
 
-def new_order_no():  # Generate order number
-    return "NM" + datetime.now().strftime("%Y%m%d%H%M%S") + f"{random.randint(0, 99):02d}"
+def new_order_no():  # Generate order number, with enough random digits for many orders in the same second
+    return "NM" + datetime.now().strftime("%Y%m%d%H%M%S") + f"{secrets.randbelow(10**8):08d}"
 
 
 def attach_items(orders):  # Attach line items to orders
