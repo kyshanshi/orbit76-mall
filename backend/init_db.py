@@ -7,7 +7,11 @@ import os
 import re
 import sys
 import pymysql
+from werkzeug.security import generate_password_hash
 from config import BASE_DIR, Config
+
+# Sample accounts for trying out the shop. Only salted hashes of these go into the database
+SAMPLE_PASSWORDS = {"admin": "admin123", "alex": "123456", "emily": "emily2026", "ryan": "ryan1234"}
 
 
 def update_env_password(password: str):
@@ -74,6 +78,9 @@ def main():
             cur.execute(sql_script)
             while cur.nextset():
                 pass
+            for username, sample_password in SAMPLE_PASSWORDS.items():
+                cur.execute("UPDATE users SET password_hash = %s WHERE username = %s",
+                            (generate_password_hash(sample_password), username))
         print(f"[OK] Database {database} initialized! Imported 5 categories, 12 products, 4 accounts, 7 reviews, and 3 past orders.")
     finally:
         conn.close()

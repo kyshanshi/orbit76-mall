@@ -13,7 +13,7 @@ SET FOREIGN_KEY_CHECKS = 1;
 CREATE TABLE users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     username VARCHAR(64) NOT NULL UNIQUE,
-    password VARCHAR(128) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,  -- Salted hash, never the password itself
     nickname VARCHAR(64) NOT NULL,
     email VARCHAR(120) NOT NULL,
     phone VARCHAR(32) DEFAULT '',
@@ -115,12 +115,12 @@ CREATE TABLE announcements (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Seed Users
-INSERT INTO users (username, password, nickname, email, phone, avatar, address, balance, role) VALUES
-('admin', 'admin123', 'Orbit Ops', 'ops@example.com', '+1-555-0100', '/assets/images/avatar-admin.svg', '18F, Orbit Tower, 1976 Starlight Ave, Nova City, CA, USA', 99999.00, 'admin'),
-('alex', '123456', 'Alex Carter', 'alex.carter@example.com', '+1-555-0101', '/assets/images/avatar-default.svg', 'Apt 802, 27 Maple Hollow St, Fairmont Ridge, WA, USA', 8500.00, 'user'),
-('emily', 'emily2026', 'Emily Stone', 'emily.stone@example.com', '+1-555-0102', '/assets/images/avatar-default.svg', 'Unit 1205, 398 Juniper Rd, Lakeview Falls, OR, USA', 4200.00, 'user'),
-('ryan', 'ryan1234', 'Ryan Brooks', 'ryan.brooks@example.com', '+1-555-0103', '/assets/images/avatar-default.svg', '18 Harbor Point Dr, Eastbrook Bay, MA, USA', 6300.00, 'user');
+-- Seed Users: nobody can log in with an empty hash, init_db.py fills in the real ones
+INSERT INTO users (username, password_hash, nickname, email, phone, avatar, address, balance, role) VALUES
+('admin', '', 'Orbit Ops', 'ops@example.com', '+1-555-0100', '/assets/images/avatar-admin.svg', '18F, Orbit Tower, 1976 Starlight Ave, Nova City, CA, USA', 99999.00, 'admin'),
+('alex', '', 'Alex Carter', 'alex.carter@example.com', '+1-555-0101', '/assets/images/avatar-default.svg', 'Apt 802, 27 Maple Hollow St, Fairmont Ridge, WA, USA', 8500.00, 'user'),
+('emily', '', 'Emily Stone', 'emily.stone@example.com', '+1-555-0102', '/assets/images/avatar-default.svg', 'Unit 1205, 398 Juniper Rd, Lakeview Falls, OR, USA', 4200.00, 'user'),
+('ryan', '', 'Ryan Brooks', 'ryan.brooks@example.com', '+1-555-0103', '/assets/images/avatar-default.svg', '18 Harbor Point Dr, Eastbrook Bay, MA, USA', 6300.00, 'user');
 
 -- Seed Categories
 INSERT INTO categories (name, slug, description) VALUES

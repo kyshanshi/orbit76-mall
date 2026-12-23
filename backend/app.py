@@ -16,6 +16,7 @@ from functools import wraps
 import pymysql
 from flask import Flask, Response, jsonify, request, send_from_directory, session
 from flask.json.provider import DefaultJSONProvider
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from config import Config
 from db import execute, get_connection, query_all, query_one
@@ -290,8 +291,8 @@ def api_register():  # Sign up
     if query_one("SELECT id FROM users WHERE username = %s", (username,)):
         return fail("Username is already taken")
     _, uid = execute(
-        "INSERT INTO users (username, password, nickname, email, phone) VALUES (%s, %s, %s, %s, %s)",
-        (username, password, nickname, email, phone),
+        "INSERT INTO users (username, password_hash, nickname, email, phone) VALUES (%s, %s, %s, %s, %s)",
+        (username, generate_password_hash(password), nickname, email, phone),
     )
     session.clear()
     session["uid"] = uid
@@ -306,8 +307,8 @@ def api_login():  # Log in
     if not username or not password:
         return fail("Please enter your username and password")
 
-    row = query_one("SELECT id, password FROM users WHERE username = %s", (username,))
-    if not row or row["password"] != password:
+    row = query_one("SELECT id, password_hash FROM users WHERE username = %s", (username,))
+    if not row or not check_password_hash(row["password_hash"], password):
         return fail("Invalid username or password", 401)
     session.clear()
     session["uid"] = row["id"]
@@ -360,12 +361,12 @@ def api_change_password(user):  # Change password
     data = body()
     old_password = str(data.get("old_password", ""))
     new_password = str(data.get("new_password", ""))
-    row = query_one("SELECT password FROM users WHERE id = %s", (user["id"],))
-    if row["password"] != old_password:
+    row = query_one("SELECT password_hash FROM users WHERE id = %s", (user["id"],))
+    if not check_password_hash(row["password_hash"], old_password):
         return fail("Current password is incorrect")
     if len(new_password) < 6:
         return fail("New password must be at least 6 characters")
-    execute("UPDATE users SET password = %s WHERE id = %s", (new_password, user["id"]))
+    execute("UPDATE users SET password_hash = %s WHERE id = %s", (generate_password_hash(new_password), user["id"]))
     return ok(message="Password updated")
 
 

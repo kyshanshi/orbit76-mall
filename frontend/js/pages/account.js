@@ -189,7 +189,7 @@
     main.innerHTML = `
       <div class="card">
         <div class="card-title">Change password</div>
-        <form id="pwd-form" style="max-width:460px">
+        <form id="pwd-form" method="post" style="max-width:460px">
           <div class="field">
             <label>Current password<em>*</em></label>
             <input name="old_password" type="password" required>

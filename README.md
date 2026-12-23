@@ -15,6 +15,7 @@ A retro-futuristic electronics shop, built as a personal full-stack project. The
 - User input always goes through parameterized queries, and the frontend escapes it on output
 - Every response carries a Content Security Policy that blocks inline scripts, along with `X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy`
 - The session cookie is `HttpOnly` and `SameSite=Lax`; set `SESSION_COOKIE_SECURE=true` in `.env` when serving over HTTPS
+- Passwords are stored as salted scrypt hashes, using Werkzeug's `generate_password_hash` and `check_password_hash`
 - Order endpoints check ownership: only the buyer and admins can view an order
 - Fonts and images are served locally, so the site also works offline
 
@@ -26,8 +27,11 @@ backend/
   config.py       settings, read from .env
   db.py           MySQL connection helpers
   init_db.py      creates the database and loads sample data
+  migrate_passwords.py
+                  hashes the passwords in a database from an older version
   sql/schema.sql  tables and sample data
 frontend/         pages, styles, scripts, images, fonts
+tests/            tests for password storage
 ```
 
 ## Setup
@@ -43,6 +47,16 @@ python -m venv .venv
 
 `init_db.py` asks for your MySQL password and can save it to `backend/.env`. **Running it again wipes and rebuilds the database named in `MYSQL_DATABASE` (default `orbit76`).**
 
+### Upgrading an older database
+
+Earlier versions stored passwords as plain text. To keep an existing database, stop the app, then run this from the `backend` folder:
+
+```powershell
+.\.venv\Scripts\python.exe migrate_passwords.py
+```
+
+It replaces every password with its hash and leaves all other data alone. Everyone can keep using their password. Old backups and MySQL binary logs may still contain the plain text, so delete the ones you no longer need.
+
 ## Run
 
 From the `backend` folder:
@@ -52,6 +66,15 @@ From the `backend` folder:
 ```
 
 Then open http://127.0.0.1:5000.
+
+## Tests
+
+The tests cover password storage, login, password changes and the upgrade. They need a running MySQL server and use the connection settings from `backend/.env`. They create a separate database with a random name and drop it afterwards. From the project folder:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m pip install pytest
+.\backend\.venv\Scripts\python.exe -m pytest
+```
 
 ## Sample accounts
 
@@ -66,13 +89,12 @@ All names, phone numbers and addresses in the sample data are fictional.
 
 The app is meant for local use. Do not deploy it publicly until these are done:
 
-- [ ] Store passwords as salted hashes (they are currently plain text)
 - [ ] CSRF protection on write requests
 - [ ] Login rate limiting
 - [ ] Validate avatar file contents, not just the extension
 - [ ] Move inline styles into the stylesheets, so the Content Security Policy can drop `'unsafe-inline'` for styles
 - [ ] Paginate the product list
-- [ ] Automated tests
+- [ ] Automated tests for the rest of the app
 
 ## Font licenses
 
