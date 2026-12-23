@@ -739,11 +739,10 @@ def uploaded_file(filename):  # Serve uploaded avatar files
 def frontend_file(path):  # Serve frontend pages and static files, or 404 page if missing
     if path.startswith("api/"):
         return fail("Endpoint not found", 404)
-    full = os.path.join(Config.FRONTEND_DIR, path)
-    if os.path.isfile(full):
-        return send_from_directory(Config.FRONTEND_DIR, path)
-    if os.path.isfile(full + ".html"):
-        return send_from_directory(Config.FRONTEND_DIR, path + ".html")
+    for name in (path, path + ".html"):
+        full = safe_join(Config.FRONTEND_DIR, name)  # None for paths that lead out of the folder, so nothing is looked up there
+        if full and os.path.isfile(full):
+            return send_file(full)
     return send_from_directory(Config.FRONTEND_DIR, "404.html"), 404
 
 

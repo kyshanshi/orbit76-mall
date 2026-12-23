@@ -34,7 +34,7 @@ backend/
                   hashes the passwords in a database from an older version
   sql/schema.sql  tables and sample data
 frontend/         pages, styles, scripts, images, fonts
-tests/            tests for passwords, login limits and input checks
+tests/            tests for security, passwords, login limits and input checks
 ```
 
 ## Setup
@@ -72,7 +72,7 @@ Then open http://127.0.0.1:5000.
 
 ## Tests
 
-The tests cover password storage, login and its limits, input checks, manual downloads and the upgrade. They need a running MySQL server and use the connection settings from `backend/.env`. They create a separate database with a random name and drop it afterwards. From the project folder:
+The tests cover password storage, login and its limits, input checks, manual downloads, the upgrade and the attacks listed in [SECURITY.md](SECURITY.md). They need a running MySQL server and use the connection settings from `backend/.env`. They create a separate database with a random name and drop it afterwards. From the project folder:
 
 ```powershell
 .\backend\.venv\Scripts\python.exe -m pip install pytest
