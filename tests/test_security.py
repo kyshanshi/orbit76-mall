@@ -198,6 +198,27 @@ def test_the_shop_itself_and_programs_can(alex, headers):
     assert alex.post("/api/cart", json={"product_id": 1, "quantity": 1}, headers=headers).status_code == 200
 
 
+# ---------------------------------------------------------------- Sessions
+
+def test_a_new_password_ends_the_other_sessions(alex):
+    other, someone_else = log_in("alex", "123456"), log_in("emily", "emily2026")
+    assert other.get("/api/orders").status_code == 200
+    assert alex.post("/api/profile/password", json={"old_password": "123456", "new_password": "Changed-1"}).status_code == 200
+    assert [c.get("/api/orders").status_code for c in (alex, other, someone_else)] == [200, 401, 200]
+    assert other.get("/api/auth/me").get_json()["data"] == {"user": None, "cart_count": 0}
+
+
+def test_a_session_does_not_contain_the_hash(alex):
+    stored = query_one("SELECT password_hash FROM users WHERE username = 'alex'")["password_hash"]
+    with alex.session_transaction() as session:
+        assert set(session) == {"uid", "seal"} and session["seal"] not in stored
+        session["seal"] = "0" * 32
+    assert alex.get("/api/orders").status_code == 401
+    with alex.session_transaction() as session:
+        del session["seal"]     # As in a session from before this check existed
+    assert alex.get("/api/orders").status_code == 401
+
+
 # ---------------------------------------------------------------- Uploads
 
 def chunk(kind, data):

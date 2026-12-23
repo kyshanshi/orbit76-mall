@@ -19,6 +19,7 @@ Only the current state of the `main` branch is maintained.
 - orders of other people look the same as orders that do not exist
 - rights, balance and prices cannot be set through a request
 - other sites cannot send requests that change something for a logged-in user
+- a new password ends every other session of the account
 - only images can be uploaded, whatever the file is called
 - parallel requests cannot spend money or stock twice, or refund an order twice
 - every answer carries the security headers, errors included

@@ -19,6 +19,7 @@ A retro-futuristic electronics shop, built as a personal full-stack project. The
 - Logging in is limited to 5 wrong passwords per account and address, and 30 per address, within 5 minutes. Sign-ups are limited to 20 per address and hour
 - The type and length of text fields are checked on the server, and prices, stock and quantities have to be within range
 - Uploaded avatars have to be PNG, JPG, GIF or WEBP images by their content, whatever the file is called. A new avatar replaces the old file
+- Changing the password logs out every other device
 - Requests from other sites that would change something are refused, going by the `Sec-Fetch-Site` and `Origin` headers that browsers send
 - Order endpoints check ownership: only the buyer and admins can view an order
 - Fonts and images are served locally, so the site also works offline

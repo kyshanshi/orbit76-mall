@@ -4,6 +4,7 @@ Stack: Python Flask + PyMySQL + MySQL 8.0
 Run: python app.py   Default URL: http://127.0.0.1:5000
 """
 import contextlib  # Imports: stdlib, Flask, and project modules
+import hmac
 import json
 import mimetypes
 import os
@@ -148,11 +149,24 @@ def refuse_other_sites():  # Browsers tell where a request comes from. Other sit
     return None if allowed else fail("Requests from other sites are not allowed", 403)
 
 
-def current_user():  # Look up logged-in user by session uid
+def seal(password_hash):  # Ties a session to the password it was opened with. The secret key keeps it from telling anything about the hash
+    return hmac.new(app.secret_key.encode(), password_hash.encode(), "sha256").hexdigest()[:32]
+
+
+def open_session(uid, password_hash):
+    session.clear()
+    session["uid"] = uid
+    session["seal"] = seal(password_hash)
+
+
+def current_user():  # Look up logged-in user by session uid. Sessions end when the password changes
     uid = session.get("uid")
     if not uid:
         return None
-    return query_one(f"SELECT {USER_FIELDS} FROM users WHERE id = %s", (uid,))
+    user = query_one(f"SELECT {USER_FIELDS}, password_hash FROM users WHERE id = %s", (uid,))
+    if not user or not hmac.compare_digest(seal(user.pop("password_hash")), str(session.get("seal"))):
+        return None
+    return user
 
 
 def login_required(func):  # Decorator: require login
@@ -346,15 +360,15 @@ def api_register():  # Sign up
         return too_many(seconds)
     if query_one("SELECT id FROM users WHERE username = %s", (username,)):
         return fail("Username is already taken")
+    password_hash = generate_password_hash(password)
     try:
         _, uid = execute(
             "INSERT INTO users (username, password_hash, nickname, email, phone) VALUES (%s, %s, %s, %s, %s)",
-            (username, generate_password_hash(password), nickname, email, phone),
+            (username, password_hash, nickname, email, phone),
         )
     except pymysql.err.IntegrityError:  # Somebody else took the name in the meantime
         return fail("Username is already taken")
-    session.clear()
-    session["uid"] = uid
+    open_session(uid, password_hash)
     return ok(current_user(), "Account created. Your welcome credit has been added")
 
 
@@ -376,8 +390,7 @@ def api_login():  # Log in
         return fail("Invalid username or password", 401)
     ACCOUNT_LIMIT.forget(account)  # Only wrong passwords count
     ADDRESS_LIMIT.take_back(address)
-    session.clear()
-    session["uid"] = row["id"]
+    open_session(row["id"], row["password_hash"])
     return ok(current_user(), "Logged in successfully")
 
 
@@ -434,7 +447,9 @@ def api_change_password(user):  # Change password
     ACCOUNT_LIMIT.forget(account)
     if len(new_password) < 6:
         return fail("New password must be at least 6 characters")
-    execute("UPDATE users SET password_hash = %s WHERE id = %s", (generate_password_hash(new_password), user["id"]))
+    password_hash = generate_password_hash(new_password)
+    execute("UPDATE users SET password_hash = %s WHERE id = %s", (password_hash, user["id"]))
+    open_session(user["id"], password_hash)  # Every other session of this account ends here
     return ok(message="Password updated")
 
 
