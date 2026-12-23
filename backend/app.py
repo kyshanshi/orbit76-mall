@@ -3,7 +3,8 @@ ORBIT·76 General Store - Electronics E-Commerce Backend
 Stack: Python Flask + PyMySQL + MySQL 8.0
 Run: python app.py   Default URL: http://127.0.0.1:5000
 """
-import json  # Imports: stdlib, Flask, and project modules
+import contextlib  # Imports: stdlib, Flask, and project modules
+import json
 import mimetypes
 import os
 import random
@@ -41,6 +42,7 @@ class AppJSONProvider(DefaultJSONProvider):  # Custom JSON encoder: keep UTF-8, 
 # would make browsers refuse the site's scripts and styles, so set them explicitly
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/webp", ".webp")  # Python before 3.13 does not know it
 
 app = Flask(__name__, static_folder=None)  # Init app: JSON provider, secret key, session cookie, 4MB upload limit
 app.json_provider_class = AppJSONProvider
@@ -54,12 +56,12 @@ app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024
 os.makedirs(Config.UPLOAD_DIR, exist_ok=True)  # Ensure upload and manual directories exist
 os.makedirs(Config.FILES_DIR, exist_ok=True)
 
-USER_FIELDS = "id, username, nickname, email, phone, avatar, address, balance, role, created_at"  # Constants: query fields, allowed avatar extensions, validation regexes
+USER_FIELDS = "id, username, nickname, email, phone, avatar, address, balance, role, created_at"  # Constants: query fields, validation regexes
 PRODUCT_CARD_FIELDS = (
     "p.id, p.name, p.subtitle, p.price, p.original_price, p.stock, p.sales, "
     "p.image, p.rating, p.badge, p.featured, c.name AS category_name, c.slug AS category_slug"
 )
-AVATAR_EXTS = {"png", "jpg", "jpeg", "gif", "webp"}
+AVATAR_RE = re.compile(r"/uploads/(avatar_[0-9a-z_]+\.[a-z]+)")
 PHONE_RE = re.compile(r"^\+?[0-9][0-9 -]{5,17}[0-9]$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,20}$")
@@ -436,19 +438,36 @@ def api_change_password(user):  # Change password
     return ok(message="Password updated")
 
 
+def image_type(data):  # The extension that fits the content of an image file, or None if it is not a complete image
+    if data.startswith(b"\x89PNG\r\n\x1a\n") and data[12:16] == b"IHDR" and b"IEND" in data:
+        return "png"
+    if data.startswith(b"\xff\xd8\xff") and b"\xff\xd9" in data:
+        return "jpg"
+    if data.startswith((b"GIF87a", b"GIF89a")) and b";" in data[-64:]:
+        return "gif"
+    if data.startswith(b"RIFF") and data[8:15] == b"WEBPVP8" and len(data) >= int.from_bytes(data[4:8], "little"):
+        return "webp"
+    return None
+
+
 @app.post("/api/profile/avatar")
 @login_required
 def api_upload_avatar(user):  # Upload avatar
     file = request.files.get("avatar")
     if not file or not file.filename:
         return fail("Please select an avatar image to upload")
-    ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
-    if ext not in AVATAR_EXTS:
+    data = file.read()
+    ext = image_type(data)  # The name of the file does not matter, only what is in it
+    if not ext:
         return fail("Only PNG, JPG, GIF, and WEBP images are supported")
     filename = f"avatar_{user['id']}_{uuid.uuid4().hex[:10]}.{ext}"
-    file.save(os.path.join(Config.UPLOAD_DIR, filename))
+    with open(os.path.join(Config.UPLOAD_DIR, filename), "wb") as out:
+        out.write(data)
     avatar = f"/uploads/{filename}"
     execute("UPDATE users SET avatar = %s WHERE id = %s", (avatar, user["id"]))
+    if old := AVATAR_RE.fullmatch(user["avatar"] or ""):  # Otherwise uploads could fill the disk
+        with contextlib.suppress(OSError):
+            os.remove(os.path.join(Config.UPLOAD_DIR, old[1]))
     return ok({"avatar": avatar}, "Avatar updated")
 
 

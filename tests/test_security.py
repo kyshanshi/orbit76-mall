@@ -1,6 +1,9 @@
 """Attacks the app has to withstand: injection, stored markup, paths, other people's data and missing headers."""
+import io
 import os
 import re
+import struct
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -193,6 +196,49 @@ def test_other_sites_cannot_change_anything(admin, headers):
 @pytest.mark.parametrize("headers", [{"Sec-Fetch-Site": "same-origin", "Origin": "http://localhost"}, {"Origin": "http://localhost"}, {}])
 def test_the_shop_itself_and_programs_can(alex, headers):
     assert alex.post("/api/cart", json={"product_id": 1, "quantity": 1}, headers=headers).status_code == 200
+
+
+# ---------------------------------------------------------------- Uploads
+
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"\0\0")) + chunk(b"IEND", b"")
+GIF = b"GIF89a\1\0\1\0\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\1\0\1\0\0\2\2D\1\0;"
+JPG = b"\xff\xd8\xff\xe0\0\x10JFIF\0\1\1\0\0\1\0\1\0\0\xff\xd9"     # Only the frame of a file, which is all the app looks at
+WEBP = b"RIFF" + struct.pack("<I", 20) + b"WEBPVP8 " + bytes(12)
+PAGE = b"<!doctype html><script>alert(1)</script>"
+
+
+@pytest.fixture
+def uploads(tmp_path, monkeypatch):
+    monkeypatch.setattr(Config, "UPLOAD_DIR", str(tmp_path))
+    return tmp_path
+
+
+def upload(client, name, data):
+    return client.post("/api/profile/avatar", data={"avatar": (io.BytesIO(data), name)}, content_type="multipart/form-data")
+
+
+def test_images_can_be_uploaded_whatever_they_are_called(alex, uploads):
+    for name, data, kind in (("me.png", PNG, "png"), ("me.png", JPG, "jpeg"), ("me.html", GIF, "gif"), ("me", WEBP, "webp")):
+        avatar = upload(alex, name, data).get_json()["data"]["avatar"]
+        reply = alex.get(avatar)
+        assert reply.data == data and reply.content_type == f"image/{kind}"
+        reply.close()      # Windows does not delete a file that is still open
+        assert alex.get("/api/auth/me").get_json()["data"]["user"]["avatar"] == avatar
+        assert [file.name for file in uploads.iterdir()] == [avatar.rsplit("/", 1)[1]]       # The old one is gone
+
+
+def test_other_files_cannot_be_uploaded(alex, uploads):
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'
+    for name, data in (("me.png", PAGE), ("me.svg", svg), ("me.png", svg), ("me.png", b""), ("me.png", PNG[:40]), ("me.png", PNG[:8] + PAGE),
+                       ("me.webp", b"RIFF\xff\xff\0\0WEBPVP8 " + PAGE), ("../me.png", PAGE)):
+        reply = upload(alex, name, data)
+        assert reply.status_code == 400 and reply.get_json()["message"], data
+    assert list(uploads.iterdir()) == []
+    assert upload(alex, "me.png", PNG + bytes(5 * 1024 * 1024)).status_code == 413
 
 
 # ---------------------------------------------------------------- Many requests at once
