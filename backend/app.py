@@ -14,12 +14,14 @@ from decimal import Decimal
 from functools import wraps
 
 import pymysql
-from flask import Flask, Response, jsonify, request, send_from_directory, session
+from flask import Flask, Response, jsonify, request, send_file, send_from_directory, session
 from flask.json.provider import DefaultJSONProvider
 from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.utils import safe_join
 
 from config import Config
 from db import execute, get_connection, query_all, query_one
+from limits import Limiter
 
 
 class AppJSONProvider(DefaultJSONProvider):  # Custom JSON encoder: keep UTF-8, format decimals as numbers, datetimes as strings
@@ -61,6 +63,13 @@ AVATAR_EXTS = {"png", "jpg", "jpeg", "gif", "webp"}
 PHONE_RE = re.compile(r"^\+?[0-9][0-9 -]{5,17}[0-9]$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,20}$")
+MANUAL_RE = re.compile(r"manual_[a-z0-9]+\.txt")
+MAX_PRICE = Decimal("99999999.99")  # The most the price column can hold
+MAX_STOCK = 1_000_000
+ACCOUNT_LIMIT = Limiter(5, 300)  # Wrong passwords for one account from one address
+ADDRESS_LIMIT = Limiter(30, 300)  # Wrong passwords from one address
+SIGN_UP_LIMIT = Limiter(20, 3600)  # Sign-ups from one address
+UNKNOWN_USER_HASH = generate_password_hash(uuid.uuid4().hex)  # Checked for names that do not exist, which takes as long
 SECURITY_HEADERS = {  # Added to every response
     "Content-Security-Policy": "; ".join([
         "default-src 'self'",
@@ -85,15 +94,44 @@ def fail(message, status=400):  # Standard error response with status code
     return jsonify({"ok": False, "message": message}), status
 
 
-def body():  # Parse JSON request body
-    return request.get_json(silent=True) or {}
+class InvalidInput(Exception):  # Ends the request with status 400 and this message
+    pass
+
+
+def body():  # Parse JSON request body: always a dict, and all text in it can be stored
+    try:
+        data = request.get_json(silent=True)
+        json.dumps(data, ensure_ascii=False).encode()
+    except UnicodeEncodeError:  # Half an emoji, for example
+        raise InvalidInput("The text contains characters that are not valid")
+    except RecursionError:
+        raise InvalidInput("Invalid request")
+    return data if isinstance(data, dict) else {}
+
+
+def text(data, field, label, longest, default=""):  # Read a text field, checking its type and length
+    value = data.get(field)
+    if value is None:
+        value = default
+    if not isinstance(value, str):
+        raise InvalidInput(f"{label} must be text")
+    if len(value) > longest:
+        raise InvalidInput(f"{label} cannot exceed {longest} characters")
+    return value
 
 
 def to_int(value, default=0):  # Safe int conversion with fallback
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
+
+
+def too_many(seconds):  # Error response for a limit that was reached
+    minutes = -(-seconds // 60)
+    resp, status = fail(f"Too many attempts. Please try again in {minutes} minute{'s' if minutes != 1 else ''}", 429)
+    resp.headers["Retry-After"] = str(seconds)
+    return resp, status
 
 
 def current_user():  # Look up logged-in user by session uid
@@ -236,8 +274,8 @@ def api_product_detail(pid):  # Product details and reviews
 @login_required
 def api_add_review(user, pid):  # Post a review
     data = body()
-    content = str(data.get("content", "")).strip()
-    rating = to_int(data.get("rating"), 5)
+    content = text(data, "content", "Review", 2000).strip()
+    rating = to_int(data.get("rating", 5))
     if not query_one("SELECT id FROM products WHERE id = %s", (pid,)):
         return fail("Product not found", 404)
     if not 1 <= rating <= 5:
@@ -258,9 +296,11 @@ def api_add_review(user, pid):  # Post a review
 @app.get("/api/products/<int:pid>/manual")
 def api_product_manual(pid):  # Download manual
     product = query_one("SELECT manual_file FROM products WHERE id = %s", (pid,))
-    if not product or not product["manual_file"]:
+    name = product and product["manual_file"] or ""
+    path = safe_join(Config.FILES_DIR, name) if MANUAL_RE.fullmatch(name) else None  # Nothing but manuals
+    if not path or not os.path.isfile(path):
         return fail("No digital manual available for this product", 404)
-    return send_from_directory(Config.FILES_DIR, product["manual_file"], as_attachment=True)
+    return send_file(path, as_attachment=True)
 
 
 @app.get("/api/announcements")
@@ -273,11 +313,11 @@ def api_announcements():  # Announcements list
 @app.post("/api/auth/register")
 def api_register():  # Sign up
     data = body()
-    username = str(data.get("username", "")).strip()
-    password = str(data.get("password", ""))
-    nickname = str(data.get("nickname", "")).strip() or username
-    email = str(data.get("email", "")).strip()
-    phone = str(data.get("phone", "")).strip()
+    username = text(data, "username", "Username", 64).strip()
+    password = text(data, "password", "Password", 256)
+    nickname = text(data, "nickname", "Nickname", 64).strip() or username
+    email = text(data, "email", "Email", 120).strip()
+    phone = text(data, "phone", "Phone number", 32).strip()
     if not USERNAME_RE.match(username):
         return fail("Username must be 3-20 letters, numbers, or underscores")
     if len(password) < 6:
@@ -288,12 +328,17 @@ def api_register():  # Sign up
         return fail("Please enter a valid phone number")
     if len(nickname) > 20:
         return fail("Nickname cannot exceed 20 characters")
+    if seconds := SIGN_UP_LIMIT.wait(request.remote_addr):
+        return too_many(seconds)
     if query_one("SELECT id FROM users WHERE username = %s", (username,)):
         return fail("Username is already taken")
-    _, uid = execute(
-        "INSERT INTO users (username, password_hash, nickname, email, phone) VALUES (%s, %s, %s, %s, %s)",
-        (username, generate_password_hash(password), nickname, email, phone),
-    )
+    try:
+        _, uid = execute(
+            "INSERT INTO users (username, password_hash, nickname, email, phone) VALUES (%s, %s, %s, %s, %s)",
+            (username, generate_password_hash(password), nickname, email, phone),
+        )
+    except pymysql.err.IntegrityError:  # Somebody else took the name in the meantime
+        return fail("Username is already taken")
     session.clear()
     session["uid"] = uid
     return ok(current_user(), "Account created. Your welcome credit has been added")
@@ -302,14 +347,21 @@ def api_register():  # Sign up
 @app.post("/api/auth/login")
 def api_login():  # Log in
     data = body()
-    username = str(data.get("username", "")).strip()
-    password = str(data.get("password", ""))
+    username = text(data, "username", "Username", 64).strip()
+    password = text(data, "password", "Password", 256)
     if not username or not password:
         return fail("Please enter your username and password")
-
-    row = query_one("SELECT id, password_hash FROM users WHERE username = %s", (username,))
-    if not row or not check_password_hash(row["password_hash"], password):
+    if not USERNAME_RE.match(username):  # MySQL would take some of these for an existing name, past the limit below
         return fail("Invalid username or password", 401)
+
+    address, account = request.remote_addr, (request.remote_addr, username.lower())
+    if seconds := ACCOUNT_LIMIT.wait(account) or ADDRESS_LIMIT.wait(address):
+        return too_many(seconds)
+    row = query_one("SELECT id, password_hash FROM users WHERE username = %s", (username,))
+    if not check_password_hash(row["password_hash"] if row else UNKNOWN_USER_HASH, password) or not row:
+        return fail("Invalid username or password", 401)
+    ACCOUNT_LIMIT.forget(account)  # Only wrong passwords count
+    ADDRESS_LIMIT.take_back(address)
     session.clear()
     session["uid"] = row["id"]
     return ok(current_user(), "Logged in successfully")
@@ -335,18 +387,16 @@ def api_me():  # Current logged-in user info
 @login_required
 def api_update_profile(user):  # Update profile
     data = body()
-    nickname = str(data.get("nickname", user["nickname"])).strip()
-    email = str(data.get("email", user["email"])).strip()
-    phone = str(data.get("phone", user["phone"])).strip()
-    address = str(data.get("address", user["address"])).strip()
+    nickname = text(data, "nickname", "Nickname", 64, user["nickname"]).strip()
+    email = text(data, "email", "Email", 120, user["email"]).strip()
+    phone = text(data, "phone", "Phone number", 32, user["phone"]).strip()
+    address = text(data, "address", "Shipping address", 200, user["address"]).strip()
     if not 1 <= len(nickname) <= 20:
         return fail("Nickname must be 1-20 characters")
     if not EMAIL_RE.match(email):
         return fail("Please enter a valid email address")
     if phone and not PHONE_RE.match(phone):
         return fail("Please enter a valid phone number")
-    if len(address) > 200:
-        return fail("Shipping address cannot exceed 200 characters")
     execute(
         "UPDATE users SET nickname = %s, email = %s, phone = %s, address = %s WHERE id = %s",
         (nickname, email, phone, address, user["id"]),
@@ -359,11 +409,15 @@ def api_update_profile(user):  # Update profile
 @login_required
 def api_change_password(user):  # Change password
     data = body()
-    old_password = str(data.get("old_password", ""))
-    new_password = str(data.get("new_password", ""))
+    old_password = text(data, "old_password", "Current password", 256)
+    new_password = text(data, "new_password", "New password", 256)
+    account = (request.remote_addr, user["username"].lower())
+    if seconds := ACCOUNT_LIMIT.wait(account):
+        return too_many(seconds)
     row = query_one("SELECT password_hash FROM users WHERE id = %s", (user["id"],))
     if not check_password_hash(row["password_hash"], old_password):
         return fail("Current password is incorrect")
+    ACCOUNT_LIMIT.forget(account)
     if len(new_password) < 6:
         return fail("New password must be at least 6 characters")
     execute("UPDATE users SET password_hash = %s WHERE id = %s", (generate_password_hash(new_password), user["id"]))
@@ -404,7 +458,7 @@ def api_cart(user):  # View cart
 def api_cart_add(user):  # Add to cart
     data = body()
     pid = to_int(data.get("product_id"))
-    quantity = to_int(data.get("quantity"), 1)
+    quantity = to_int(data.get("quantity", 1))
     product = query_one("SELECT id, stock FROM products WHERE id = %s", (pid,))
     if not product:
         return fail("Product not found", 404)
@@ -427,7 +481,7 @@ def api_cart_add(user):  # Add to cart
 @app.put("/api/cart/<int:pid>")
 @login_required
 def api_cart_update(user, pid):  # Update cart item quantity
-    quantity = to_int(body().get("quantity"), 1)
+    quantity = to_int(body().get("quantity", 1))
     product = query_one("SELECT stock FROM products WHERE id = %s", (pid,))
     if not product:
         return fail("Product not found", 404)
@@ -455,11 +509,13 @@ def api_cart_remove(user, pid):  # Remove item from cart
 @login_required
 def api_create_order(user):  # Create order (transaction + row locks)
     data = body()
-    name = str(data.get("shipping_name", "")).strip()
-    phone = str(data.get("shipping_phone", "")).strip()
-    address = str(data.get("shipping_address", "")).strip()
-    note = str(data.get("note", "")).strip()[:200]
+    name = text(data, "shipping_name", "Recipient name", 64).strip()
+    phone = text(data, "shipping_phone", "Phone number", 32).strip()
+    address = text(data, "shipping_address", "Shipping address", 200).strip()
+    note = text(data, "note", "Order note", 200).strip()
     buy_now = data.get("buy_now")
+    if buy_now and not isinstance(buy_now, dict):
+        return fail("Invalid request")
     if not name or not address:  # (1) Validate shipping info
         return fail("Please enter both recipient name and shipping address")
     if not PHONE_RE.match(phone):
@@ -471,7 +527,7 @@ def api_create_order(user):  # Create order (transaction + row locks)
         with conn.cursor() as cur:
             if buy_now:  # (3) Buy now: fetch this single product
                 pid = to_int(buy_now.get("product_id"))
-                qty = to_int(buy_now.get("quantity"), 1)
+                qty = to_int(buy_now.get("quantity", 1))
                 if not 1 <= qty <= 99:
                     conn.rollback()
                     return fail("Quantity must be between 1 and 99")
@@ -642,10 +698,12 @@ def api_admin_update_product(user, pid):  # Admin: update price and stock
     except Exception:
         return fail("Invalid price format")
     stock = to_int(data.get("stock"), -1)
-    badge = str(data.get("badge", "")).strip()[:16]
+    badge = text(data, "badge", "Badge", 16).strip()
     featured = 1 if data.get("featured") else 0
-    if price <= 0 or stock < 0:
-        return fail("Price must be greater than 0 and stock cannot be negative")
+    if not price.is_finite() or not Decimal("0.01") <= price <= MAX_PRICE:
+        return fail(f"Price must be between 0.01 and {MAX_PRICE}")
+    if not 0 <= stock <= MAX_STOCK:
+        return fail(f"Stock must be between 0 and {MAX_STOCK}")
     affected, _ = execute(
         "UPDATE products SET price = %s, stock = %s, badge = %s, featured = %s WHERE id = %s",
         (price, stock, badge, featured, pid),
@@ -657,8 +715,8 @@ def api_admin_update_product(user, pid):  # Admin: update price and stock
 @admin_required
 def api_admin_announce(user):  # Admin: publish announcement
     data = body()
-    title = str(data.get("title", "")).strip()
-    content = str(data.get("content", "")).strip()
+    title = text(data, "title", "Title", 60).strip()
+    content = text(data, "content", "Content", 5000).strip()
     if not 2 <= len(title) <= 60 or not content:
         return fail("Please enter an announcement title (2-60 characters) and content")
     execute("INSERT INTO announcements (title, content) VALUES (%s, %s)", (title, content))
@@ -702,6 +760,11 @@ def set_security_headers(resp):  # Add the security headers to every response, e
     for name, value in SECURITY_HEADERS.items():
         resp.headers.setdefault(name, value)
     return resp
+
+
+@app.errorhandler(InvalidInput)
+def handle_invalid_input(err):  # Error handler for fields with a wrong type or length
+    return fail(str(err))
 
 
 @app.errorhandler(pymysql.err.OperationalError)

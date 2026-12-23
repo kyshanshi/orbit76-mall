@@ -1,8 +1,17 @@
+// The page to go to after logging in. Browsers read addresses such as /\example.com or //example.com as another site
+function sameSite(next) {
+  try {
+    const url = new URL(next || '/', location.origin);
+    return url.origin === location.origin ? url.href : '/';
+  } catch {
+    return '/';
+  }
+}
+
 (async () => {
   const { api, qs, toast } = App;
   const user = await App.init({ active: '' });
-  const nextUrl = qs('next');
-  const safeNext = nextUrl && nextUrl.startsWith('/') && !nextUrl.startsWith('//') ? nextUrl : '/';
+  const safeNext = sameSite(qs('next'));
   if (user) {
     location.href = safeNext;
     return;

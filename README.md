@@ -16,6 +16,8 @@ A retro-futuristic electronics shop, built as a personal full-stack project. The
 - Every response carries a Content Security Policy that blocks inline scripts, along with `X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy`
 - The session cookie is `HttpOnly` and `SameSite=Lax`; set `SESSION_COOKIE_SECURE=true` in `.env` when serving over HTTPS
 - Passwords are stored as salted scrypt hashes, using Werkzeug's `generate_password_hash` and `check_password_hash`
+- Logging in is limited to 5 wrong passwords per account and address, and 30 per address, within 5 minutes. Sign-ups are limited to 20 per address and hour
+- The type and length of text fields are checked on the server, and prices, stock and quantities have to be within range
 - Order endpoints check ownership: only the buyer and admins can view an order
 - Fonts and images are served locally, so the site also works offline
 
@@ -26,12 +28,13 @@ backend/
   app.py          API and page hosting
   config.py       settings, read from .env
   db.py           MySQL connection helpers
+  limits.py       limits for login and sign-up attempts
   init_db.py      creates the database and loads sample data
   migrate_passwords.py
                   hashes the passwords in a database from an older version
   sql/schema.sql  tables and sample data
 frontend/         pages, styles, scripts, images, fonts
-tests/            tests for password storage
+tests/            tests for passwords, login limits and input checks
 ```
 
 ## Setup
@@ -69,7 +72,7 @@ Then open http://127.0.0.1:5000.
 
 ## Tests
 
-The tests cover password storage, login, password changes and the upgrade. They need a running MySQL server and use the connection settings from `backend/.env`. They create a separate database with a random name and drop it afterwards. From the project folder:
+The tests cover password storage, login and its limits, input checks, manual downloads and the upgrade. They need a running MySQL server and use the connection settings from `backend/.env`. They create a separate database with a random name and drop it afterwards. From the project folder:
 
 ```powershell
 .\backend\.venv\Scripts\python.exe -m pip install pytest
@@ -90,7 +93,7 @@ All names, phone numbers and addresses in the sample data are fictional.
 The app is meant for local use. Do not deploy it publicly until these are done:
 
 - [ ] CSRF protection on write requests
-- [ ] Login rate limiting
+- [ ] Share the login limits between processes: they are kept in memory, so a restart clears them. Behind a reverse proxy, all visitors would count as one address
 - [ ] Validate avatar file contents, not just the extension
 - [ ] Move inline styles into the stylesheets, so the Content Security Policy can drop `'unsafe-inline'` for styles
 - [ ] Paginate the product list
