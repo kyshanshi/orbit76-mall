@@ -1,5 +1,7 @@
 # ORBIT·76 General Store
 
+[![Tests](https://github.com/kyshanshi/orbit76-mall/actions/workflows/tests.yml/badge.svg)](https://github.com/kyshanshi/orbit76-mall/actions/workflows/tests.yml)
+
 A retro-futuristic electronics shop, built as a personal full-stack project. The backend is Flask with MySQL 8.0; the frontend is plain HTML, CSS and JavaScript with no framework.
 
 ## Features
