@@ -134,6 +134,18 @@ def too_many(seconds):  # Error response for a limit that was reached
     return resp, status
 
 
+@app.before_request
+def refuse_other_sites():  # Browsers tell where a request comes from. Other sites must not act for a logged-in user
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return None
+    site, origin = request.headers.get("Sec-Fetch-Site"), request.headers.get("Origin")
+    if site:
+        allowed = site in ("same-origin", "none")
+    else:  # Older browsers, or a page opened without HTTPS. Programs other than browsers send neither header
+        allowed = not origin or origin.partition("://")[2] == request.host
+    return None if allowed else fail("Requests from other sites are not allowed", 403)
+
+
 def current_user():  # Look up logged-in user by session uid
     uid = session.get("uid")
     if not uid:

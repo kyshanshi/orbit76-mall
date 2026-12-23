@@ -18,6 +18,7 @@ Only the current state of the `main` branch is maintained.
 - every endpoint that needs an account refuses visitors, and the admin console refuses members
 - orders of other people look the same as orders that do not exist
 - rights, balance and prices cannot be set through a request
+- other sites cannot send requests that change something for a logged-in user
 - parallel requests cannot spend money or stock twice, or refund an order twice
 - every answer carries the security headers, errors included
 - passwords are stored as salted hashes, and guessing them is limited

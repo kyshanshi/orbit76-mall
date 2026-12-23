@@ -18,6 +18,7 @@ A retro-futuristic electronics shop, built as a personal full-stack project. The
 - Passwords are stored as salted scrypt hashes, using Werkzeug's `generate_password_hash` and `check_password_hash`
 - Logging in is limited to 5 wrong passwords per account and address, and 30 per address, within 5 minutes. Sign-ups are limited to 20 per address and hour
 - The type and length of text fields are checked on the server, and prices, stock and quantities have to be within range
+- Requests from other sites that would change something are refused, going by the `Sec-Fetch-Site` and `Origin` headers that browsers send
 - Order endpoints check ownership: only the buyer and admins can view an order
 - Fonts and images are served locally, so the site also works offline
 
@@ -92,7 +93,6 @@ All names, phone numbers and addresses in the sample data are fictional.
 
 The app is meant for local use. Do not deploy it publicly until these are done:
 
-- [ ] CSRF protection on write requests
 - [ ] Share the login limits between processes: they are kept in memory, so a restart clears them. Behind a reverse proxy, all visitors would count as one address
 - [ ] Validate avatar file contents, not just the extension
 - [ ] Move inline styles into the stylesheets, so the Content Security Policy can drop `'unsafe-inline'` for styles

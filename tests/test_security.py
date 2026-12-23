@@ -172,6 +172,29 @@ def test_the_price_comes_from_the_shop(alex):
     assert query_one("SELECT balance FROM users WHERE username = 'alex'")["balance"] == 8500 - price
 
 
+# ---------------------------------------------------------------- Requests from other sites
+
+WRITES = sorted((rule.rule, method) for rule in app.url_map.iter_rules() for method in rule.methods - {"GET", "HEAD", "OPTIONS"})
+
+
+@pytest.mark.parametrize("headers", [
+    {"Sec-Fetch-Site": "cross-site", "Origin": "https://example.com"}, {"Sec-Fetch-Site": "same-site", "Origin": "http://localhost:3000"},
+    {"Origin": "https://example.com"}, {"Origin": "http://localhost:3000"}, {"Origin": "null"},
+], ids=lambda headers: " ".join(headers.values()))
+def test_other_sites_cannot_change_anything(admin, headers):
+    before = everything()
+    assert len(WRITES) > 10
+    for rule, method in WRITES:
+        sent = {"product_id": 1, "quantity": 1, "price": 1, "stock": 1, "title": "x", "content": "a new text", "nickname": "x"}
+        assert admin.open(url(rule), method=method, json=sent, headers=headers).status_code == 403, rule
+    assert everything() == before and admin.get("/api/cart", headers=headers).status_code == 200
+
+
+@pytest.mark.parametrize("headers", [{"Sec-Fetch-Site": "same-origin", "Origin": "http://localhost"}, {"Origin": "http://localhost"}, {}])
+def test_the_shop_itself_and_programs_can(alex, headers):
+    assert alex.post("/api/cart", json={"product_id": 1, "quantity": 1}, headers=headers).status_code == 200
+
+
 # ---------------------------------------------------------------- Many requests at once
 
 def at_once(count, send):
