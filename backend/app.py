@@ -685,16 +685,16 @@ def api_order_cancel(user, oid):  # Cancel order (transaction: refund and restoc
         conn.begin()
         with conn.cursor() as cur:
             cur.execute("UPDATE orders SET status = 'Cancelled' WHERE id = %s AND status = 'Paid'", (oid,))
-            if cur.rowcount:
-                cur.execute("SELECT product_id, quantity FROM order_items WHERE order_id = %s", (oid,))
-                for item in cur.fetchall():
-                    cur.execute(
-                        "UPDATE products SET stock = stock + %s, sales = GREATEST(sales - %s, 0) WHERE id = %s",
-                        (item["quantity"], item["quantity"], item["product_id"]),
-                    )
+            if not cur.rowcount:  # Shipped or cancelled since it was looked up above, so there is nothing to refund
+                conn.rollback()
+                return fail("The status of this order has just changed. Please refresh the page", 409)
+            cur.execute("SELECT product_id, quantity FROM order_items WHERE order_id = %s", (oid,))
+            for item in cur.fetchall():
                 cur.execute(
-                    "UPDATE users SET balance = balance + %s WHERE id = %s", (order["total_amount"], user["id"])
+                    "UPDATE products SET stock = stock + %s, sales = GREATEST(sales - %s, 0) WHERE id = %s",
+                    (item["quantity"], item["quantity"], item["product_id"]),
                 )
+            cur.execute("UPDATE users SET balance = balance + %s WHERE id = %s", (order["total_amount"], user["id"]))
         conn.commit()
     except Exception:
         conn.rollback()
@@ -750,7 +750,9 @@ def api_admin_update_product(user, pid):  # Admin: update price and stock
         return fail(f"Price must be between 0.01 and {MAX_PRICE}")
     if not 0 <= stock <= MAX_STOCK:
         return fail(f"Stock must be between 0 and {MAX_STOCK}")
-    affected, _ = execute(
+    if not query_one("SELECT id FROM products WHERE id = %s", (pid,)):
+        return fail("Product not found", 404)
+    execute(
         "UPDATE products SET price = %s, stock = %s, badge = %s, featured = %s WHERE id = %s",
         (price, stock, badge, featured, pid),
     )

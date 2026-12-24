@@ -287,8 +287,20 @@ def test_orders_in_the_same_second_get_different_numbers():
 def test_an_order_is_refunded_once(alex):
     order = alex.post("/api/orders", json={**SHIPPING, "buy_now": {"product_id": 1, "quantity": 1}}).get_json()["data"]["order_id"]
     clients = iter([log_in("alex", "123456") for _ in range(6)])
-    at_once(6, lambda: next(clients).post(f"/api/orders/{order}/cancel"))
+    assert at_once(6, lambda: next(clients).post(f"/api/orders/{order}/cancel")).count(200) == 1
     assert query_one("SELECT balance FROM users WHERE username = 'alex'")["balance"] == 8500
+
+
+def test_no_refund_is_promised_for_an_order_that_has_just_shipped(alex, monkeypatch):
+    order = alex.post("/api/orders", json={**SHIPPING, "buy_now": {"product_id": 1, "quantity": 1}}).get_json()["data"]["order_id"]
+    paid = query_one("SELECT * FROM orders WHERE id = %s", (order,))
+    balance = query_one("SELECT balance FROM users WHERE username = 'alex'")
+    monkeypatch.setattr("app.load_order_for", lambda user, oid: paid)  # Looked up right before the order was shipped
+    execute("UPDATE orders SET status = 'Shipped' WHERE id = %s", (order,))
+    reply = alex.post(f"/api/orders/{order}/cancel")
+    assert reply.status_code == 409 and "refund" not in reply.get_json()["message"].lower()
+    assert query_one("SELECT status FROM orders WHERE id = %s", (order,))["status"] == "Shipped"
+    assert query_one("SELECT balance FROM users WHERE username = 'alex'") == balance
 
 
 # ---------------------------------------------------------------- Headers and cookies

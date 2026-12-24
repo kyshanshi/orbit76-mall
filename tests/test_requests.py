@@ -199,6 +199,7 @@ def test_product_fields_are_checked(admin, change):
 
 def test_a_product_can_still_be_changed(admin):
     assert admin.put("/api/admin/products/1", json={"price": "19.99", "stock": "5", "badge": "Hot"}).status_code == 200
+    assert admin.put("/api/admin/products/999999", json={"price": "19.99", "stock": "5", "badge": "Hot"}).status_code == 404
     product = query_one("SELECT price, stock, badge FROM products WHERE id = 1")
     assert (str(product["price"]), product["stock"], product["badge"]) == ("19.99", 5, "Hot")
 
